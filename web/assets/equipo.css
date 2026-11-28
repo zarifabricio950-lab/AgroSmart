@@ -1,0 +1,16 @@
+.team-section+.team-section{margin-top:34px}
+.team-section>h2{margin:0 0 12px;color:var(--k);font-size:clamp(1.4rem,3.2vw,1.75rem)}
+.team-roster{display:grid;gap:14px}
+.student-roster{grid-template-columns:repeat(4,minmax(0,1fr))}
+.teacher-roster{grid-template-columns:repeat(3,minmax(0,1fr));max-width:980px}
+.team-card{min-width:0;overflow:hidden;padding:0}
+.team-photo{display:block;width:100%;height:clamp(160px,23vw,250px);object-fit:cover;object-position:center 32%;background:#eaf2e8}
+.student-roster .team-photo{height:auto;aspect-ratio:1.07;object-position:center 29%}
+.team-card>div:last-child{padding:12px 15px}
+.team-card h3{margin:0 0 5px;color:var(--gd);font-size:1.02rem;line-height:1.3;overflow-wrap:anywhere}
+@media(max-width:850px){.student-roster{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:590px){.student-roster,.teacher-roster{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}
+@media(max-width:380px){.team-card>div:last-child{padding:9px}.teacher-roster .team-photo{height:140px}}
+.team-roster .team-photo{background:#fff}
+.teacher-roster .team-photo{object-fit:contain;object-position:center bottom}
+.teacher-roster .team-photo-wide{padding-top:clamp(11px,1.8vw,22px)}

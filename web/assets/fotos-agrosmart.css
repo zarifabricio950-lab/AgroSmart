@@ -1,0 +1,36 @@
+.story-brand.story-feature{padding:0;color:var(--k);background:#fff;border:1px solid var(--ln);overflow:hidden;border-radius:20px;display:flex;flex-direction:column}
+.story-feature-photo{display:block;width:100%;height:clamp(180px,24vw,270px);object-fit:cover;object-position:56% 47%;background:#e5eee4}
+.story-brand-copy{padding:clamp(19px,2.8vw,31px);flex:1}
+.story-brand-copy h2{font-size:1.04rem;font-weight:750;color:var(--gd)}
+.story-brand-copy .wordparts{font-weight:750;letter-spacing:-.055em;margin:9px 0 11px}
+.story-brand-copy .wordparts span{color:#28774d}
+.story-brand-copy p{color:var(--mut);font-size:.96rem;max-width:44ch}
+#p-nosotros .story-list .card{display:flex;flex-direction:column;justify-content:center}
+.content-photo{display:block;width:100%;object-fit:cover;background:#e5eee4}
+.home-photo{margin:22px auto 43px}
+.home-photo .content-photo{height:clamp(175px,28vw,335px);object-position:50% 60%;border-radius:20px}
+.page-head.section-photo-head{display:grid;grid-template-columns:minmax(0,1.28fr) minmax(0,.9fr);gap:clamp(18px,3vw,38px);align-items:center;max-width:none;margin-bottom:26px}
+.section-photo-head .heading-photo{height:clamp(136px,16vw,206px);object-position:50% 50%;border-radius:17px}
+#p-producto .heading-photo{object-position:55% 63%}
+#p-monitoreo .heading-photo{object-position:55% 56%}
+#p-codigo .heading-photo{object-position:48% 60%}
+#p-resultados .heading-photo{object-position:50% 60%}
+#p-contacto .heading-photo{object-position:70% 63%;height:clamp(120px,12vw,178px)}
+.dev-evidence{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:18px;align-items:start}
+.dev-evidence figure{margin:0;overflow:hidden;border:1px solid var(--ln);border-radius:17px;background:#fff}
+.dev-evidence .content-photo{height:clamp(228px,27vw,360px);object-position:50% 49%}
+.dev-evidence figcaption{padding:9px 12px;color:var(--mut);font-size:.82rem}
+.component-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(185px,.52fr);gap:18px;align-items:center;margin:23px 0 14px}
+.component-heading h2{margin:0}
+.component-heading .content-photo{height:103px;border-radius:13px;object-position:58% 37%}
+@media(max-width:760px){
+  .page-head.section-photo-head,.dev-evidence{grid-template-columns:1fr;gap:12px}
+  .section-photo-head .heading-photo,#p-contacto .heading-photo{height:clamp(134px,40vw,203px)}
+  .section-photo-head .photo-copy p{margin-bottom:0}
+  .story-feature-photo{height:clamp(190px,55vw,255px)}
+  .home-photo{margin-top:13px;margin-bottom:28px}
+  .home-photo .content-photo{height:clamp(156px,52vw,230px)}
+  .dev-evidence .content-photo{height:clamp(170px,55vw,235px)}
+}
+@media(max-width:490px){.component-heading{grid-template-columns:1fr;gap:9px}.component-heading .content-photo{height:98px}}
+.story-image{position:relative;margin:0}.story-image figcaption{position:absolute;right:8px;bottom:8px;margin:0;padding:3px 7px;border-radius:5px;background:#132a22e8;color:#fff;font-size:.72rem}
