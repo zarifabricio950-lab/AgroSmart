@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153e2c">
+  <title>Código del ESP32 · AgroSmart</title>
+  <link rel="stylesheet" href="assets/codigo-vistas.css">
+</head>
+<body class="firmware-page">
+  <main>
+    <a class="firmware-back" href="./#codigo">← Volver a Código</a>
+    <h1>Código del ESP32</h1>
+    <p>Programa del invernadero AgroSmart. Los datos de Wi-Fi son marcadores que puedes reemplazar al configurar tu placa.</p>
+    <section aria-labelledby="firmware-filename">
+      <h2 id="firmware-filename">proyectoypagnuevofinal.ino</h2>
+      <pre tabindex="0"><code>
+#include &lt;WiFi.h&gt;
+#include &lt;WebServer.h&gt;
+#include &lt;Wire.h&gt;
+#include &lt;LiquidCrystal_PCF8574.h&gt;
+#include &lt;esp_system.h&gt;
+
+// =====================================
+// CONFIGURACION WIFI
+// =====================================
+
+const char* ssid = &quot;TU_RED_WIFI&quot;;
+const char* password = &quot;TU_CONTRASENA_WIFI&quot;;
+
+
+WebServer servidor(80);
+
+// =====================================
+// PINES DE LOS SENSORES
+// =====================================
+
+#define SENSOR_SUELO1 34
+#define SENSOR_SUELO2 33
+#define SENSOR_AGUA 35
+
+// =====================================
+// PINES DE LAS BOMBAS
+// =====================================
+
+#define BOMBA1 26
+#define BOMBA2 27
+
+// L298N:
+// ENA y ENB con jumpers colocados
+// IN1 -&gt; GPIO 26
+// IN2 -&gt; GND
+// IN3 -&gt; GPIO 27
+// IN4 -&gt; GND
+
+// =====================================
+// RELE DEL VENTILADOR
+// =====================================
+
+#define RELE_VENTILADOR 32
+
+#define RELE_ENCENDIDO HIGH
+#define RELE_APAGADO LOW
+
+// =====================================
+// BUZZER
+// =====================================
+
+#define BUZZER 25
+
+// =====================================
+// PANTALLA LCD
+// =====================================
+
+#define SDA_LCD 21
+#define SCL_LCD 22
+
+// La direccion de la LCD puede ser 0x27 o 0x3F.
+// El programa la detecta al encender.
+
+LiquidCrystal_PCF8574 lcd27(0x27);
+LiquidCrystal_PCF8574 lcd3F(0x3F);
+
+LiquidCrystal_PCF8574 *lcd = &amp;lcd27;
+
+// =====================================
+// CALIBRACION DE SENSORES
+// =====================================
+
+const int SUELO_SECO = 3800;
+const int SUELO_HUMEDO = 2601;
+
+const int AGUA_MINIMA = 1500;
+
+// =====================================
+// VARIABLES DE LECTURA
+// =====================================
+
+int sueloRaw1 = 0;
+int sueloRaw2 = 0;
+int aguaRaw = 0;
+
+int humedadSuelo1 = 0;
+int humedadSuelo2 = 0;
+
+bool hayAgua = false;
+
+bool bomba1Activa = false;
+bool bomba2Activa = false;
+
+bool ventiladorActivo = false;
+bool buzzerActivo = false;
+
+// =====================================
+// TIEMPOS
+// =====================================
+
+unsigned long tiempoVentilador = 0;
+
+const unsigned long TIEMPO_ENCENDIDO = 10000;
+const unsigned long TIEMPO_APAGADO = 4000;
+
+// =====================================
+// TIEMPOS DE LA LCD
+// =====================================
+
+unsigned long ultimoCambioLCD = 0;
+unsigned long ultimaActualizacionLCD = 0;
+
+const unsigned long INTERVALO_PANTALLA = 3000;
+const unsigned long INTERVALO_LCD = 500;
+
+int pantallaActual = 0;
+
+// =====================================
+// CALCULAR HUMEDAD
+// =====================================
+
+int calcularHumedad(int lectura) {
+
+  int porcentaje = map(
+    lectura,
+    SUELO_SECO,
+    SUELO_HUMEDO,
+    0,
+    100
+  );
+
+  return constrain(porcentaje, 0, 100);
+}
+
+// =====================================
+// LEER SENSORES
+// =====================================
+
+void leerSensores() {
+
+  sueloRaw1 = analogRead(SENSOR_SUELO1);
+  sueloRaw2 = analogRead(SENSOR_SUELO2);
+  aguaRaw = analogRead(SENSOR_AGUA);
+
+  humedadSuelo1 = calcularHumedad(sueloRaw1);
+  humedadSuelo2 = calcularHumedad(sueloRaw2);
+
+  // SUMERGIDO = aproximadamente 2200
+  // FUERA DEL AGUA = aproximadamente 710
+
+  hayAgua = (aguaRaw &gt;= AGUA_MINIMA);
+}
+
+// =====================================
+// CONTROL DE BOMBAS
+// =====================================
+
+void controlarBombas() {
+
+  if (!hayAgua) {
+
+    bomba1Activa = false;
+    bomba2Activa = false;
+
+  } else {
+
+    // BOMBA 1
+
+    if (sueloRaw1 &gt;= SUELO_SECO) {
+      bomba1Activa = true;
+    }
+
+    if (sueloRaw1 &lt;= SUELO_HUMEDO) {
+      bomba1Activa = false;
+    }
+
+    // BOMBA 2
+
+    if (sueloRaw2 &gt;= SUELO_SECO) {
+      bomba2Activa = true;
+    }
+
+    if (sueloRaw2 &lt;= SUELO_HUMEDO) {
+      bomba2Activa = false;
+    }
+  }
+
+  digitalWrite(BOMBA1, bomba1Activa ? HIGH : LOW);
+  digitalWrite(BOMBA2, bomba2Activa ? HIGH : LOW);
+}
+
+// =====================================
+// CONTROL DEL BUZZER
+// =====================================
+
+void controlarBuzzer() {
+
+  buzzerActivo =
+    (sueloRaw1 &gt;= SUELO_SECO ||
+     sueloRaw2 &gt;= SUELO_SECO);
+
+  digitalWrite(BUZZER, buzzerActivo ? HIGH : LOW);
+}
+
+// =====================================
+// CONTROL DEL VENTILADOR
+// 10 SEGUNDOS ENCENDIDO
+// 4 SEGUNDOS APAGADO
+// =====================================
+
+void controlarVentilador() {
+
+  unsigned long tiempoActual = millis();
+
+  if (ventiladorActivo) {
+
+    if (tiempoActual - tiempoVentilador &gt;= TIEMPO_ENCENDIDO) {
+
+      ventiladorActivo = false;
+      tiempoVentilador = tiempoActual;
+
+      digitalWrite(RELE_VENTILADOR, RELE_APAGADO);
+    }
+
+  } else {
+
+    if (tiempoActual - tiempoVentilador &gt;= TIEMPO_APAGADO) {
+
+      ventiladorActivo = true;
+      tiempoVentilador = tiempoActual;
+
+      digitalWrite(RELE_VENTILADOR, RELE_ENCENDIDO);
+    }
+  }
+}
+
+// =====================================
+// IMPRIMIR FILA COMPLETA EN LCD
+// =====================================
+
+void imprimirFila(int fila, String texto) {
+
+  while (texto.length() &lt; 16) {
+    texto += &quot; &quot;;
+  }
+
+  lcd-&gt;setCursor(0, fila);
+  lcd-&gt;print(texto.substring(0, 16));
+}
+
+// =====================================
+// DETECTAR E INICIAR LA LCD
+// =====================================
+
+bool existeI2C(byte direccion) {
+
+  Wire.beginTransmission(direccion);
+  return Wire.endTransmission() == 0;
+}
+
+void detectarLCD() {
+
+  if (existeI2C(0x27)) {
+
+    lcd = &amp;lcd27;
+    Serial.println(&quot;LCD encontrada en 0x27&quot;);
+
+  } else if (existeI2C(0x3F)) {
+
+    lcd = &amp;lcd3F;
+    Serial.println(&quot;LCD encontrada en 0x3F&quot;);
+
+  } else {
+
+    Serial.println(&quot;ERROR: no se encuentra la LCD. Revise cables SDA, SCL, VCC y GND&quot;);
+  }
+}
+
+// Tambien sirve para recuperar la pantalla si el
+// ruido de las bombas o del rele la deja en blanco
+
+void iniciarLCD() {
+
+  lcd-&gt;begin(16, 2);
+  lcd-&gt;setBacklight(255);
+}
+
+// =====================================
+// PANTALLA LCD
+// =====================================
+
+void dibujarPantalla() {
+
+  switch (pantallaActual) {
+
+    // PANTALLA 1: HUMEDAD DE SUELO
+
+    case 0:
+
+      imprimirFila(
+        0,
+        &quot;Suelo 1:&quot; + String(sueloRaw1)
+      );
+
+      imprimirFila(
+        1,
+        &quot;Suelo 2:&quot; + String(sueloRaw2)
+      );
+
+      break;
+
+    // PANTALLA 2: NIVEL DE AGUA
+
+    case 1:
+
+      imprimirFila(
+        0,
+        &quot;Agua:&quot; + String(aguaRaw)
+      );
+
+      // Se elimina solamente el texto Disponible:
+
+      imprimirFila(1, &quot;&quot;);
+
+      break;
+
+    // PANTALLA 3: BOMBAS
+
+    case 2:
+
+      imprimirFila(
+        0,
+        String(&quot;Bomba 1:&quot;) +
+        (bomba1Activa ? &quot;ON&quot; : &quot;OFF&quot;)
+      );
+
+      imprimirFila(
+        1,
+        String(&quot;Bomba 2:&quot;) +
+        (bomba2Activa ? &quot;ON&quot; : &quot;OFF&quot;)
+      );
+
+      break;
+
+    // PANTALLA 4: VENTILADOR Y BUZZER
+
+    case 3:
+
+      imprimirFila(
+        0,
+        String(&quot;Ventilador:&quot;) +
+        (ventiladorActivo ? &quot;ON&quot; : &quot;OFF&quot;)
+      );
+
+      imprimirFila(
+        1,
+        String(&quot;Buzzer:&quot;) +
+        (buzzerActivo ? &quot;ON&quot; : &quot;OFF&quot;)
+      );
+
+      break;
+  }
+}
+
+void mostrarLCD() {
+
+  unsigned long tiempoActual = millis();
+
+  // CAMBIAR PANTALLA CADA 3 SEGUNDOS
+
+  if (tiempoActual - ultimoCambioLCD &gt;= INTERVALO_PANTALLA) {
+
+    ultimoCambioLCD = tiempoActual;
+    ultimaActualizacionLCD = tiempoActual;
+
+    pantallaActual++;
+
+    if (pantallaActual &gt; 3) {
+      pantallaActual = 0;
+    }
+
+    iniciarLCD();
+    dibujarPantalla();
+  }
+
+  // ACTUALIZAR DATOS CADA 500 MILISEGUNDOS
+
+  if (tiempoActual - ultimaActualizacionLCD &gt;= INTERVALO_LCD) {
+
+    ultimaActualizacionLCD = tiempoActual;
+
+    dibujarPantalla();
+  }
+}
+
+// =====================================
+// PAGINA WEB
+// =====================================
+
+void paginaPrincipal() {
+
+  String pagina = R&quot;rawliteral(
+  &lt;!DOCTYPE html&gt;
+  &lt;html&gt;
+  &lt;head&gt;
+    &lt;meta charset=&quot;UTF-8&quot;&gt;
+    &lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+
+    &lt;title&gt;Invernadero Inteligente&lt;/title&gt;
+
+    &lt;style&gt;
+
+      body {
+        font-family: Arial;
+        background: #eef5ee;
+        text-align: center;
+        margin: 15px;
+      }
+
+      h1 {
+        color: #24733b;
+      }
+
+      .contenedor {
+        background: white;
+        padding: 15px;
+        margin: 12px auto;
+        border-radius: 12px;
+        max-width: 400px;
+        box-shadow: 0 2px 7px #bbb;
+      }
+
+      .valor {
+        font-size: 22px;
+        font-weight: bold;
+        color: #24733b;
+      }
+
+    &lt;/style&gt;
+  &lt;/head&gt;
+
+  &lt;body&gt;
+
+    &lt;h1&gt;Invernadero Inteligente&lt;/h1&gt;
+
+    &lt;div class=&quot;contenedor&quot;&gt;
+      &lt;h3&gt;Sensor de suelo 1&lt;/h3&gt;
+      &lt;p&gt;Lectura: &lt;span id=&quot;s1&quot; class=&quot;valor&quot;&gt;0&lt;/span&gt;&lt;/p&gt;
+      &lt;p&gt;Humedad: &lt;span id=&quot;h1&quot;&gt;0&lt;/span&gt;%&lt;/p&gt;
+      &lt;p&gt;Bomba 1: &lt;span id=&quot;b1&quot;&gt;OFF&lt;/span&gt;&lt;/p&gt;
+    &lt;/div&gt;
+
+    &lt;div class=&quot;contenedor&quot;&gt;
+      &lt;h3&gt;Sensor de suelo 2&lt;/h3&gt;
+      &lt;p&gt;Lectura: &lt;span id=&quot;s2&quot; class=&quot;valor&quot;&gt;0&lt;/span&gt;&lt;/p&gt;
+      &lt;p&gt;Humedad: &lt;span id=&quot;h2&quot;&gt;0&lt;/span&gt;%&lt;/p&gt;
+      &lt;p&gt;Bomba 2: &lt;span id=&quot;b2&quot;&gt;OFF&lt;/span&gt;&lt;/p&gt;
+    &lt;/div&gt;
+
+    &lt;div class=&quot;contenedor&quot;&gt;
+      &lt;h3&gt;Sensor de agua&lt;/h3&gt;
+      &lt;p&gt;Lectura: &lt;span id=&quot;agua&quot; class=&quot;valor&quot;&gt;0&lt;/span&gt;&lt;/p&gt;
+    &lt;/div&gt;
+
+    &lt;div class=&quot;contenedor&quot;&gt;
+      &lt;h3&gt;Otros componentes&lt;/h3&gt;
+      &lt;p&gt;Ventilador: &lt;span id=&quot;ventilador&quot;&gt;OFF&lt;/span&gt;&lt;/p&gt;
+      &lt;p&gt;Buzzer: &lt;span id=&quot;buzzer&quot;&gt;OFF&lt;/span&gt;&lt;/p&gt;
+    &lt;/div&gt;
+
+    &lt;script&gt;
+
+      function actualizarDatos() {
+
+        fetch(&#x27;/datos&#x27;)
+        .then(respuesta =&gt; respuesta.json())
+        .then(datos =&gt; {
+
+          document.getElementById(&#x27;s1&#x27;).innerText = datos.sueloRaw1;
+          document.getElementById(&#x27;s2&#x27;).innerText = datos.sueloRaw2;
+
+          document.getElementById(&#x27;h1&#x27;).innerText = datos.humedadSuelo1;
+          document.getElementById(&#x27;h2&#x27;).innerText = datos.humedadSuelo2;
+
+          document.getElementById(&#x27;agua&#x27;).innerText = datos.aguaRaw;
+
+          document.getElementById(&#x27;b1&#x27;).innerText =
+            datos.bomba1 ? &#x27;ENCENDIDA&#x27; : &#x27;APAGADA&#x27;;
+
+          document.getElementById(&#x27;b2&#x27;).innerText =
+            datos.bomba2 ? &#x27;ENCENDIDA&#x27; : &#x27;APAGADA&#x27;;
+
+          document.getElementById(&#x27;ventilador&#x27;).innerText =
+            datos.ventilador ? &#x27;ENCENDIDO&#x27; : &#x27;APAGADO&#x27;;
+
+          document.getElementById(&#x27;buzzer&#x27;).innerText =
+            datos.buzzer ? &#x27;ENCENDIDO&#x27; : &#x27;APAGADO&#x27;;
+
+        })
+        .catch(error =&gt; console.log(&quot;Error:&quot;, error));
+      }
+
+      setInterval(actualizarDatos, 2000);
+      actualizarDatos();
+
+    &lt;/script&gt;
+
+  &lt;/body&gt;
+  &lt;/html&gt;
+  )rawliteral&quot;;
+
+  servidor.send(200, &quot;text/html&quot;, pagina);
+}
+
+// =====================================
+// ENVIAR DATOS JSON
+// =====================================
+
+void enviarDatos() {
+
+  String json = &quot;{&quot;;
+
+  json += &quot;\&quot;sueloRaw1\&quot;:&quot; + String(sueloRaw1) + &quot;,&quot;;
+  json += &quot;\&quot;sueloRaw2\&quot;:&quot; + String(sueloRaw2) + &quot;,&quot;;
+  json += &quot;\&quot;aguaRaw\&quot;:&quot; + String(aguaRaw) + &quot;,&quot;;
+
+  json += &quot;\&quot;humedadSuelo1\&quot;:&quot; + String(humedadSuelo1) + &quot;,&quot;;
+  json += &quot;\&quot;humedadSuelo2\&quot;:&quot; + String(humedadSuelo2) + &quot;,&quot;;
+
+  json += &quot;\&quot;hayAgua\&quot;:&quot;;
+  json += hayAgua ? &quot;true&quot; : &quot;false&quot;;
+  json += &quot;,&quot;;
+
+  json += &quot;\&quot;bomba1\&quot;:&quot;;
+  json += bomba1Activa ? &quot;true&quot; : &quot;false&quot;;
+  json += &quot;,&quot;;
+
+  json += &quot;\&quot;bomba2\&quot;:&quot;;
+  json += bomba2Activa ? &quot;true&quot; : &quot;false&quot;;
+  json += &quot;,&quot;;
+
+  json += &quot;\&quot;ventilador\&quot;:&quot;;
+  json += ventiladorActivo ? &quot;true&quot; : &quot;false&quot;;
+  json += &quot;,&quot;;
+
+  json += &quot;\&quot;buzzer\&quot;:&quot;;
+  json += buzzerActivo ? &quot;true&quot; : &quot;false&quot;;
+
+  json += &quot;}&quot;;
+
+  // Permite que la pagina web (otro origen) lea estos datos
+  servidor.sendHeader(&quot;Access-Control-Allow-Origin&quot;, &quot;*&quot;);
+  servidor.sendHeader(&quot;Cache-Control&quot;, &quot;no-store&quot;);
+  servidor.send(200, &quot;application/json&quot;, json);
+}
+
+// =====================================
+// CONECTAR WIFI
+// =====================================
+
+void conectarWiFi() {
+
+  WiFi.begin(ssid, password);
+
+  imprimirFila(0, &quot;Conectando WiFi&quot;);
+  imprimirFila(1, &quot;Espere...&quot;);
+
+  Serial.print(&quot;Conectando al WiFi&quot;);
+
+  unsigned long inicio = millis();
+
+  while (WiFi.status() != WL_CONNECTED &amp;&amp;
+         millis() - inicio &lt; 15000) {
+
+    delay(500);
+    Serial.print(&quot;.&quot;);
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+
+    Serial.println();
+    Serial.println(&quot;WiFi conectado&quot;);
+
+    Serial.print(&quot;Direccion IP: &quot;);
+    Serial.println(WiFi.localIP());
+
+    imprimirFila(0, &quot;WiFi conectado&quot;);
+    imprimirFila(1, &quot;Sistema listo&quot;);
+
+  } else {
+
+    Serial.println();
+    Serial.println(&quot;No se pudo conectar al WiFi&quot;);
+
+    imprimirFila(0, &quot;Error de WiFi&quot;);
+    imprimirFila(1, &quot;Modo local activo&quot;);
+  }
+
+  delay(1500);
+}
+
+// =====================================
+// CONFIGURACION INICIAL
+// =====================================
+
+void setup() {
+
+  Serial.begin(115200);
+
+  // SENSORES
+
+  pinMode(SENSOR_SUELO1, INPUT);
+  pinMode(SENSOR_SUELO2, INPUT);
+  pinMode(SENSOR_AGUA, INPUT);
+
+  analogReadResolution(12);
+
+  // BOMBAS
+
+  pinMode(BOMBA1, OUTPUT);
+  pinMode(BOMBA2, OUTPUT);
+
+  digitalWrite(BOMBA1, LOW);
+  digitalWrite(BOMBA2, LOW);
+
+  // RELE
+
+  pinMode(RELE_VENTILADOR, OUTPUT);
+  digitalWrite(RELE_VENTILADOR, RELE_APAGADO);
+
+  // BUZZER
+
+  pinMode(BUZZER, OUTPUT);
+  digitalWrite(BUZZER, LOW);
+
+  // ===================================
+  // INICIALIZAR LCD
+  // ===================================
+
+  Wire.begin(SDA_LCD, SCL_LCD);
+
+  Wire.setClock(50000);
+
+  detectarLCD();
+  iniciarLCD();
+  lcd-&gt;clear();
+
+  // AVISAR SI EL ESP32 SE REINICIO POR FALTA DE ENERGIA
+
+  if (esp_reset_reason() == ESP_RST_BROWNOUT) {
+
+    Serial.println(&quot;AVISO: reinicio por bajo voltaje&quot;);
+
+    imprimirFila(0, &quot;Bajo voltaje&quot;);
+    imprimirFila(1, &quot;Revise la fuente&quot;);
+
+    delay(3000);
+  }
+
+  imprimirFila(0, &quot;INVERNADERO&quot;);
+  imprimirFila(1, &quot;INTELIGENTE&quot;);
+
+  delay(2000);
+
+  lcd-&gt;clear();
+
+  // VENTILADOR
+
+  ventiladorActivo = false;
+  tiempoVentilador = millis();
+
+  // WIFI
+
+  conectarWiFi();
+
+  // SERVIDOR WEB
+
+  servidor.on(&quot;/&quot;, paginaPrincipal);
+  servidor.on(&quot;/datos&quot;, enviarDatos);
+
+  servidor.begin();
+
+  Serial.println(&quot;Servidor web iniciado&quot;);
+
+  // MOSTRAR LOS SENSORES ANTES DE ACTIVAR
+  // LAS BOMBAS, EL BUZZER Y EL VENTILADOR
+
+  iniciarLCD();
+
+  for (pantallaActual = 0; pantallaActual &lt;= 1; pantallaActual++) {
+
+    leerSensores();
+    dibujarPantalla();
+
+    delay(3000);
+  }
+
+  pantallaActual = 0;
+  leerSensores();
+  dibujarPantalla();
+
+  // INICIAR TIEMPOS
+
+  tiempoVentilador = millis();
+  ultimoCambioLCD = millis();
+  ultimaActualizacionLCD = millis();
+}
+
+// =====================================
+// BUCLE PRINCIPAL
+// =====================================
+
+void loop() {
+
+  leerSensores();
+
+  controlarBombas();
+
+  controlarBuzzer();
+
+  controlarVentilador();
+
+  mostrarLCD();
+
+  servidor.handleClient();
+
+  // MONITOR SERIAL
+
+  static unsigned long tiempoSerial = 0;
+
+  if (millis() - tiempoSerial &gt;= 2000) {
+
+    tiempoSerial = millis();
+
+    Serial.println(&quot;-----------------------&quot;);
+
+    Serial.print(&quot;Suelo 1: &quot;);
+    Serial.println(sueloRaw1);
+
+    Serial.print(&quot;Humedad 1: &quot;);
+    Serial.println(humedadSuelo1);
+
+    Serial.print(&quot;Suelo 2: &quot;);
+    Serial.println(sueloRaw2);
+
+    Serial.print(&quot;Humedad 2: &quot;);
+    Serial.println(humedadSuelo2);
+
+    Serial.print(&quot;Agua: &quot;);
+    Serial.println(aguaRaw);
+
+    Serial.print(&quot;Agua detectada: &quot;);
+    Serial.println(hayAgua ? &quot;SI&quot; : &quot;NO&quot;);
+
+    Serial.print(&quot;Bomba 1: &quot;);
+    Serial.println(bomba1Activa ? &quot;ENCENDIDA&quot; : &quot;APAGADA&quot;);
+
+    Serial.print(&quot;Bomba 2: &quot;);
+    Serial.println(bomba2Activa ? &quot;ENCENDIDA&quot; : &quot;APAGADA&quot;);
+
+    Serial.print(&quot;Ventilador: &quot;);
+    Serial.println(ventiladorActivo ? &quot;ENCENDIDO&quot; : &quot;APAGADO&quot;);
+  }
+}
+</code></pre>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153e2c">
+  <title>Código en PSeInt · AgroSmart</title>
+  <link rel="stylesheet" href="assets/codigo-vistas.css">
+</head>
+<body class="firmware-page">
+  <main>
+    <a class="firmware-back" href="./#codigo">← Volver a Código</a>
+    <h1>Código en PSeInt</h1>
+    <p>Pseudocódigo del control de riego y monitoreo de AgroSmart.</p>
+    <section aria-labelledby="firmware-filename">
+      <h2 id="firmware-filename">AgroSmart.psc</h2>
+      <pre tabindex="0"><code>PSEUDOCÓDIGO COMPLETO
+
+ALGORITMO INVERNADERO_INTELIGENTE
+
+// =====================================
+// 1. DEFINICIÓN DE VARIABLES Y CONSTANTES
+// =====================================
+
+// Pines de los sensores
+DEFINIR SENSOR_SUELO1 COMO ENTERO = 34
+DEFINIR SENSOR_SUELO2 COMO ENTERO = 33
+DEFINIR SENSOR_AGUA COMO ENTERO = 35
+
+// Pines de los actuadores
+DEFINIR BOMBA1 COMO ENTERO = 26
+DEFINIR BOMBA2 COMO ENTERO = 27
+DEFINIR RELE_VENTILADOR COMO ENTERO = 32
+DEFINIR BUZZER COMO ENTERO = 25
+
+// Pines de la pantalla LCD
+DEFINIR SDA_LCD COMO ENTERO = 21
+DEFINIR SCL_LCD COMO ENTERO = 22
+
+// Calibración de sensores
+DEFINIR SUELO_SECO COMO ENTERO = 3800
+DEFINIR SUELO_HUMEDO COMO ENTERO = 2601
+DEFINIR AGUA_MINIMA COMO ENTERO = 1500
+
+// Variables de lecturas
+DEFINIR sueloRaw1, sueloRaw2, aguaRaw COMO ENTERO
+DEFINIR humedadSuelo1, humedadSuelo2 COMO ENTERO
+
+// Estados de los componentes
+DEFINIR hayAgua COMO LOGICO
+DEFINIR bomba1Activa, bomba2Activa COMO LOGICO
+DEFINIR ventiladorActivo, buzzerActivo COMO LOGICO
+
+// Tiempos
+DEFINIR tiempoVentilador COMO ENTERO
+DEFINIR tiempoActual COMO ENTERO
+DEFINIR ultimoCambioLCD COMO ENTERO
+DEFINIR ultimaActualizacionLCD COMO ENTERO
+
+DEFINIR TIEMPO_ENCENDIDO COMO ENTERO = 10000
+DEFINIR TIEMPO_APAGADO COMO ENTERO = 4000
+DEFINIR INTERVALO_PANTALLA COMO ENTERO = 3000
+DEFINIR INTERVALO_LCD COMO ENTERO = 500
+
+DEFINIR pantallaActual COMO ENTERO = 0
+
+// =====================================
+// 2. CALCULAR PORCENTAJE DE HUMEDAD
+// =====================================
+
+FUNCION calcularHumedad(lectura) COMO ENTERO
+
+    DEFINIR porcentaje COMO ENTERO
+
+    porcentaje = ((lectura - SUELO_SECO) /
+                 (SUELO_HUMEDO - SUELO_SECO)) * 100
+
+    SI porcentaje &lt; 0 ENTONCES
+        porcentaje = 0
+    FIN SI
+
+    SI porcentaje &gt; 100 ENTONCES
+        porcentaje = 100
+    FIN SI
+
+    RETORNAR porcentaje
+
+FIN FUNCION
+
+// =====================================
+// 3. LEER LOS SENSORES
+// =====================================
+
+SUBPROCESO leerSensores
+
+    LEER SENSOR_SUELO1 Y GUARDAR EN sueloRaw1
+    LEER SENSOR_SUELO2 Y GUARDAR EN sueloRaw2
+    LEER SENSOR_AGUA Y GUARDAR EN aguaRaw
+
+    humedadSuelo1 = calcularHumedad(sueloRaw1)
+    humedadSuelo2 = calcularHumedad(sueloRaw2)
+
+    SI aguaRaw &gt;= AGUA_MINIMA ENTONCES
+        hayAgua = VERDADERO
+    SINO
+        hayAgua = FALSO
+    FIN SI
+
+FIN SUBPROCESO
+
+// =====================================
+// 4. CONTROLAR LAS BOMBAS
+// =====================================
+
+SUBPROCESO controlarBombas
+
+    SI hayAgua = FALSO ENTONCES
+
+        bomba1Activa = FALSO
+        bomba2Activa = FALSO
+
+    SINO
+
+        // Control de la bomba 1
+        SI sueloRaw1 &gt;= SUELO_SECO ENTONCES
+            bomba1Activa = VERDADERO
+        FIN SI
+
+        SI sueloRaw1 &lt;= SUELO_HUMEDO ENTONCES
+            bomba1Activa = FALSO
+        FIN SI
+
+        // Control de la bomba 2
+        SI sueloRaw2 &gt;= SUELO_SECO ENTONCES
+            bomba2Activa = VERDADERO
+        FIN SI
+
+        SI sueloRaw2 &lt;= SUELO_HUMEDO ENTONCES
+            bomba2Activa = FALSO
+        FIN SI
+
+    FIN SI
+
+    SI bomba1Activa = VERDADERO ENTONCES
+        ACTIVAR BOMBA1
+    SINO
+        DESACTIVAR BOMBA1
+    FIN SI
+
+    SI bomba2Activa = VERDADERO ENTONCES
+        ACTIVAR BOMBA2
+    SINO
+        DESACTIVAR BOMBA2
+    FIN SI
+
+FIN SUBPROCESO
+
+// =====================================
+// 5. CONTROLAR EL BUZZER
+// =====================================
+
+SUBPROCESO controlarBuzzer
+
+    SI sueloRaw1 &gt;= SUELO_SECO O
+       sueloRaw2 &gt;= SUELO_SECO ENTONCES
+
+        buzzerActivo = VERDADERO
+        ACTIVAR BUZZER
+
+    SINO
+
+        buzzerActivo = FALSO
+        DESACTIVAR BUZZER
+
+    FIN SI
+
+FIN SUBPROCESO
+
+// =====================================
+// 6. CONTROLAR EL VENTILADOR
+// =====================================
+
+SUBPROCESO controlarVentilador
+
+    tiempoActual = OBTENER_TIEMPO_ACTUAL
+
+    SI ventiladorActivo = VERDADERO ENTONCES
+
+        SI tiempoActual - tiempoVentilador &gt;= TIEMPO_ENCENDIDO ENTONCES
+
+            ventiladorActivo = FALSO
+            tiempoVentilador = tiempoActual
+
+            APAGAR RELE_VENTILADOR
+
+        FIN SI
+
+    SINO
+
+        SI tiempoActual - tiempoVentilador &gt;= TIEMPO_APAGADO ENTONCES
+
+            ventiladorActivo = VERDADERO
+            tiempoVentilador = tiempoActual
+
+            ENCENDER RELE_VENTILADOR
+
+        FIN SI
+
+    FIN SI
+
+FIN SUBPROCESO
+
+// =====================================
+// 7. IMPRIMIR INFORMACIÓN EN LA LCD
+// =====================================
+
+SUBPROCESO imprimirFila(fila, texto)
+
+    MIENTRAS longitud(texto) &lt; 16 HACER
+        texto = texto + " "
+    FIN MIENTRAS
+
+    UBICAR CURSOR EN COLUMNA 0 Y FILA INDICADA
+    MOSTRAR LOS PRIMEROS 16 CARACTERES DE texto
+
+FIN SUBPROCESO
+
+// =====================================
+// 8. DETECTAR E INICIAR LA LCD
+// =====================================
+
+FUNCION existeI2C(direccion) COMO LOGICO
+
+    VERIFICAR COMUNICACIÓN CON LA DIRECCIÓN
+
+    SI LA COMUNICACIÓN ES EXITOSA ENTONCES
+        RETORNAR VERDADERO
+    SINO
+        RETORNAR FALSO
+    FIN SI
+
+FIN FUNCION
+
+SUBPROCESO detectarLCD
+
+    SI existeI2C(0x27) = VERDADERO ENTONCES
+
+        SELECCIONAR PANTALLA LCD 0x27
+        MOSTRAR "LCD encontrada en 0x27" EN SERIAL
+
+    SINO
+
+        SI existeI2C(0x3F) = VERDADERO ENTONCES
+
+            SELECCIONAR PANTALLA LCD 0x3F
+            MOSTRAR "LCD encontrada en 0x3F" EN SERIAL
+
+        SINO
+
+            MOSTRAR "ERROR: LCD no encontrada" EN SERIAL
+
+        FIN SI
+
+    FIN SI
+
+FIN SUBPROCESO
+
+SUBPROCESO iniciarLCD
+
+    INICIAR LCD DE 16 COLUMNAS Y 2 FILAS
+    ACTIVAR ILUMINACIÓN DE LA LCD
+
+FIN SUBPROCESO
+
+// =====================================
+// 9. DIBUJAR LAS PANTALLAS LCD
+// =====================================
+
+SUBPROCESO dibujarPantalla
+
+    SEGUN pantallaActual HACER
+
+        CASO 0:
+
+            imprimirFila(0, "Suelo 1:" + sueloRaw1)
+            imprimirFila(1, "Suelo 2:" + sueloRaw2)
+
+        CASO 1:
+
+            imprimirFila(0, "Agua:" + aguaRaw)
+            imprimirFila(1, "")
+
+        CASO 2:
+
+            SI bomba1Activa = VERDADERO ENTONCES
+                imprimirFila(0, "Bomba 1:ON")
+            SINO
+                imprimirFila(0, "Bomba 1:OFF")
+            FIN SI
+
+            SI bomba2Activa = VERDADERO ENTONCES
+                imprimirFila(1, "Bomba 2:ON")
+            SINO
+                imprimirFila(1, "Bomba 2:OFF")
+            FIN SI
+
+        CASO 3:
+
+            SI ventiladorActivo = VERDADERO ENTONCES
+                imprimirFila(0, "Ventilador:ON")
+            SINO
+                imprimirFila(0, "Ventilador:OFF")
+            FIN SI
+
+            SI buzzerActivo = VERDADERO ENTONCES
+                imprimirFila(1, "Buzzer:ON")
+            SINO
+                imprimirFila(1, "Buzzer:OFF")
+            FIN SI
+
+    FIN SEGUN
+
+FIN SUBPROCESO
+
+// =====================================
+// 10. ACTUALIZAR PANTALLA LCD
+// =====================================
+
+SUBPROCESO mostrarLCD
+
+    tiempoActual = OBTENER_TIEMPO_ACTUAL
+
+    SI tiempoActual - ultimoCambioLCD &gt;= INTERVALO_PANTALLA ENTONCES
+
+        ultimoCambioLCD = tiempoActual
+        ultimaActualizacionLCD = tiempoActual
+
+        pantallaActual = pantallaActual + 1
+
+        SI pantallaActual &gt; 3 ENTONCES
+            pantallaActual = 0
+        FIN SI
+
+        iniciarLCD
+        dibujarPantalla
+
+    FIN SI
+
+    SI tiempoActual - ultimaActualizacionLCD &gt;= INTERVALO_LCD ENTONCES
+
+        ultimaActualizacionLCD = tiempoActual
+        dibujarPantalla
+
+    FIN SI
+
+FIN SUBPROCESO
+
+// =====================================
+// 11. CONECTAR A LA RED WIFI
+// =====================================
+
+SUBPROCESO conectarWiFi
+
+    INICIAR CONEXIÓN WIFI CON CREDENCIALES CONFIGURADAS
+
+    imprimirFila(0, "Conectando WiFi")
+    imprimirFila(1, "Espere...")
+
+    DEFINIR inicio COMO OBTENER_TIEMPO_ACTUAL
+
+    MIENTRAS WIFI NO ESTÉ CONECTADO Y
+            OBTENER_TIEMPO_ACTUAL - inicio &lt; 15000 HACER
+
+        ESPERAR 500 MILISEGUNDOS
+        MOSTRAR "." EN SERIAL
+
+    FIN MIENTRAS
+
+    SI WIFI ESTÁ CONECTADO ENTONCES
+
+        MOSTRAR "WiFi conectado" EN SERIAL
+        MOSTRAR DIRECCIÓN IP EN SERIAL
+
+        imprimirFila(0, "WiFi conectado")
+        imprimirFila(1, "Sistema listo")
+
+    SINO
+
+        MOSTRAR "No se pudo conectar al WiFi" EN SERIAL
+
+        imprimirFila(0, "Error de WiFi")
+        imprimirFila(1, "Modo local activo")
+
+    FIN SI
+
+    ESPERAR 1500 MILISEGUNDOS
+
+FIN SUBPROCESO
+
+// =====================================
+// 12. PÁGINA WEB
+// =====================================
+
+SUBPROCESO paginaPrincipal
+
+    CREAR PÁGINA WEB "Invernadero Inteligente"
+
+    MOSTRAR:
+
+        TÍTULO: "Invernadero Inteligente"
+
+        SECCIÓN SENSOR DE SUELO 1:
+            Lectura del sensor
+            Porcentaje de humedad
+            Estado de la bomba 1
+
+        SECCIÓN SENSOR DE SUELO 2:
+            Lectura del sensor
+            Porcentaje de humedad
+            Estado de la bomba 2
+
+        SECCIÓN SENSOR DE AGUA:
+            Lectura del sensor de agua
+
+        SECCIÓN OTROS COMPONENTES:
+            Estado del ventilador
+            Estado del buzzer
+
+    CONFIGURAR ACTUALIZACIÓN DE DATOS CADA 2000 MILISEGUNDOS
+
+    ENVIAR PÁGINA WEB AL CLIENTE
+
+FIN SUBPROCESO
+
+// =====================================
+// 13. ENVIAR DATOS A LA PÁGINA WEB
+// =====================================
+
+SUBPROCESO enviarDatos
+
+    CREAR OBJETO JSON
+
+    AGREGAR lectura del suelo 1
+    AGREGAR lectura del suelo 2
+    AGREGAR lectura del agua
+
+    AGREGAR porcentaje de humedad del suelo 1
+    AGREGAR porcentaje de humedad del suelo 2
+
+    AGREGAR estado de detección de agua
+
+    AGREGAR estado de la bomba 1
+    AGREGAR estado de la bomba 2
+
+    AGREGAR estado del ventilador
+    AGREGAR estado del buzzer
+
+    ENVIAR DATOS JSON AL CLIENTE WEB
+
+    PERMITIR ACCESO DESDE OTROS ORÍGENES
+
+FIN SUBPROCESO
+
+// =====================================
+// 14. CONFIGURACIÓN INICIAL DEL SISTEMA
+// =====================================
+
+SUBPROCESO configuracionInicial
+
+    INICIAR COMUNICACIÓN SERIAL A 115200
+
+    CONFIGURAR SENSORES COMO ENTRADAS
+    CONFIGURAR RESOLUCIÓN ANALÓGICA DE 12 BITS
+
+    CONFIGURAR BOMBAS COMO SALIDAS
+    DESACTIVAR BOMBA1
+    DESACTIVAR BOMBA2
+
+    CONFIGURAR RELÉ COMO SALIDA
+    APAGAR VENTILADOR
+
+    CONFIGURAR BUZZER COMO SALIDA
+    APAGAR BUZZER
+
+    INICIAR COMUNICACIÓN I2C
+    CONFIGURAR VELOCIDAD I2C
+    detectarLCD
+    iniciarLCD
+    LIMPIAR LCD
+
+    SI EL MOTIVO DEL REINICIO ES POR BAJO VOLTAJE ENTONCES
+
+        MOSTRAR "Bajo voltaje" EN SERIAL
+        imprimirFila(0, "Bajo voltaje")
+        imprimirFila(1, "Revise la fuente")
+
+        ESPERAR 3000 MILISEGUNDOS
+
+    FIN SI
+
+    imprimirFila(0, "INVERNADERO")
+    imprimirFila(1, "INTELIGENTE")
+
+    ESPERAR 2000 MILISEGUNDOS
+
+    LIMPIAR LCD
+
+    ventiladorActivo = FALSO
+    tiempoVentilador = OBTENER_TIEMPO_ACTUAL
+
+    conectarWiFi
+
+    CONFIGURAR RUTA "/" PARA paginaPrincipal
+    CONFIGURAR RUTA "/datos" PARA enviarDatos
+
+    INICIAR SERVIDOR WEB
+
+    MOSTRAR "Servidor web iniciado" EN SERIAL
+
+    iniciarLCD
+
+    PARA pantallaActual DESDE 0 HASTA 1 HACER
+
+        leerSensores
+        dibujarPantalla
+
+        ESPERAR 3000 MILISEGUNDOS
+
+    FIN PARA
+
+    pantallaActual = 0
+
+    leerSensores
+    dibujarPantalla
+
+    tiempoVentilador = OBTENER_TIEMPO_ACTUAL
+    ultimoCambioLCD = OBTENER_TIEMPO_ACTUAL
+    ultimaActualizacionLCD = OBTENER_TIEMPO_ACTUAL
+
+FIN SUBPROCESO
+
+// =====================================
+// 15. BUCLE PRINCIPAL DEL SISTEMA
+// =====================================
+
+SUBPROCESO buclePrincipal
+
+    DEFINIR tiempoSerial COMO ENTERO = 0
+
+    MIENTRAS VERDADERO HACER
+
+        leerSensores
+
+        controlarBombas
+
+        controlarBuzzer
+
+        controlarVentilador
+
+        mostrarLCD
+
+        ATENDER SOLICITUDES DEL SERVIDOR WEB
+
+        SI OBTENER_TIEMPO_ACTUAL - tiempoSerial &gt;= 2000 ENTONCES
+
+            tiempoSerial = OBTENER_TIEMPO_ACTUAL
+
+            MOSTRAR "-----------------------" EN SERIAL
+
+            MOSTRAR "Suelo 1:" + sueloRaw1 EN SERIAL
+            MOSTRAR "Humedad 1:" + humedadSuelo1 EN SERIAL
+
+            MOSTRAR "Suelo 2:" + sueloRaw2 EN SERIAL
+            MOSTRAR "Humedad 2:" + humedadSuelo2 EN SERIAL
+
+            MOSTRAR "Agua:" + aguaRaw EN SERIAL
+
+            MOSTRAR "Agua detectada:" + hayAgua EN SERIAL
+
+            MOSTRAR "Bomba 1:" + bomba1Activa EN SERIAL
+            MOSTRAR "Bomba 2:" + bomba2Activa EN SERIAL
+
+            MOSTRAR "Ventilador:" + ventiladorActivo EN SERIAL
+
+        FIN SI
+
+    FIN MIENTRAS
+
+FIN SUBPROCESO
+
+// =====================================
+// 16. PROGRAMA PRINCIPAL
+// =====================================
+
+INICIO
+
+    configuracionInicial
+
+    buclePrincipal
+
+FIN
+</code></pre>
+    </section>
+  </main>
+</body>
+</html>
