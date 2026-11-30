@@ -414,16 +414,7 @@ html{scroll-padding-top:133px}.site-nav .tabs{gap:6px}.tab{padding-inline:8px}
 <div class="panel live-top"><div class="live-line"><span class="live-label" id="live-status" data-state="disconnected" role="status">Desconectado</span><span id="live-last">Última lectura: —</span></div>
 <button type="button" class="btn sm" id="live-connect">Conectar ESP32</button>
 <button type="button" class="btn sec sm" id="live-disconnect" hidden>Desconectar</button>
-<dialog id="live-login" aria-labelledby="live-login-title" style="width:min(92vw,400px);border:1px solid var(--ln);border-radius:14px">
-  <form method="dialog">
-    <h2 id="live-login-title">Conectar ESP32</h2>
-    <label for="live-password">Contraseña</label>
-    <input id="live-password" type="password" required maxlength="64" autocomplete="off" inputmode="numeric" style="width:100%;padding:9px;margin:5px 0 15px">
-    <button type="submit" class="btn sm">Conectar</button>
-    <button type="button" class="btn sec sm" id="live-cancel">Cancelar</button>
-  </form>
-</dialog>
-<p id="live-message">Pulsa Conectar ESP32 para consultar las lecturas.</p></div>
+<p id="live-message">Conéctate a la misma red Wi-Fi del ESP32 y pulsa Conectar ESP32.</p></div>
 <div class="pg"><div class="card"><h2>Lecturas del prototipo</h2><div class="tiles"><div class="tile"><span>Humedad del suelo 1</span><b id="live-soil1">—</b><div class="pb" aria-hidden="true"><div id="bar-soil1" style="width:0"></div></div></div><div class="tile"><span>Humedad del suelo 2</span><b id="live-soil2">—</b><div class="pb" aria-hidden="true"><div id="bar-soil2" style="width:0"></div></div></div><div class="tile full"><span>Nivel del depósito</span><b id="live-tank">—</b><div class="pb w" aria-hidden="true"><div id="bar-tank" style="width:0"></div></div></div></div>
 <div class="devs"><div class="dev" id="live-pump1"><span>Bomba 1</span><b>—</b></div><div class="dev" id="live-pump2"><span>Bomba 2</span><b>—</b></div><div class="dev" id="live-fan"><span>Ventilador</span><b>—</b></div></div><div class="devs"><div class="dev" id="live-alarm"><span>Alarma</span><b>—</b></div><div class="dev" id="live-water"><span>Agua disponible</span><b>—</b></div></div></div>
 <div class="card"><h2>Cómo llegan los datos</h2><p>La página consulta las lecturas a través de la conexión configurada para el prototipo. El panel muestra humedad de las dos zonas, nivel del depósito y estado de los actuadores.</p></div></div>
@@ -887,10 +878,8 @@ $('sound-alarm').addEventListener('click', async () => {
   }
 });
 
-const liveSession = { active: false, ticket: 0, timer: null, controller: null, password: '', samples: [] };
-const liveEndpoint = location.hostname === 'zarifabricio950-lab.github.io'
-  ? 'https://agrosmart-invernadero-utm.harmoniousapron65.chatgpt.site/api/monitoreo'
-  : '/api/monitoreo';
+const liveSession = { active: false, ticket: 0, timer: null, controller: null, samples: [] };
+const liveEndpoint = 'http://10.142.43.232/datos';
 const series = [['soil1', '#17633c'], ['soil2', '#906521'], ['tank', '#2168aa']];
 const timeFormat = new Intl.DateTimeFormat('es-EC', { timeStyle: 'medium' });
 const fullTimeFormat = new Intl.DateTimeFormat('es-EC', { dateStyle: 'short', timeStyle: 'medium' });
@@ -993,7 +982,6 @@ function writeHistory() {
 }
 function stopMonitoring() {
   liveSession.active = false;
-  liveSession.password = '';
   liveSession.ticket++;
   clearTimeout(liveSession.timer);
   liveSession.controller?.abort();
@@ -1006,27 +994,23 @@ function stopMonitoring() {
 }
 
 function disconnectMonitor() {
-  $('live-login').close();
   stopMonitoring();
-  liveStatus('disconnected', 'Desconectado', 'Pulsa Conectar ESP32 para consultar las lecturas.');
+  liveStatus('disconnected', 'Desconectado', 'Conéctate a la misma red Wi-Fi del ESP32 y pulsa Conectar ESP32.');
 }
 
 async function pollDevice(ticket) {
   const controller = new AbortController();
   liveSession.controller = controller;
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), 15000);
   try {
     const response = await fetch(liveEndpoint, {
       cache: 'no-store',
       signal: controller.signal,
-      headers: { 'X-Monitor-Password': liveSession.password }
+      credentials: 'omit',
+      redirect: 'error',
+      targetAddressSpace: 'local'
     });
-    if (!response.ok) {
-      if (response.status === 401) throw new Error('clave');
-      const body = await response.json().catch(() => null);
-      if (body?.error === 'not_linked') throw new Error('sin-enlace');
-      throw new Error('respuesta');
-    }
+    if (!response.ok) throw new Error('lectura');
     const sample = parseReading(await response.json());
     if (ticket !== liveSession.ticket) return;
     liveStatus('connected', 'Conectado', 'Lecturas recibidas del ESP32.');
@@ -1037,13 +1021,8 @@ async function pollDevice(ticket) {
     writeHistory();
   } catch (error) {
     if (ticket !== liveSession.ticket) return;
-    stopMonitoring();
-    const message = error.message === 'clave'
-      ? 'Contraseña incorrecta. Pulsa Conectar ESP32 para volver a intentarlo.'
-      : error.message === 'sin-enlace'
-        ? 'El enlace con la red del ESP32 está pendiente de configuración.'
-        : 'El sitio no pudo recibir lecturas del ESP32. Intenta conectar de nuevo.';
-    liveStatus('disconnected', 'Desconectado', message);
+    showReading(null);
+    liveStatus('connecting', 'Sin lecturas', 'Comprueba que estés en la red Wi-Fi del ESP32 y permite el acceso a la red local si Chrome lo solicita. Reintentando…');
   } finally {
     clearTimeout(timeout);
     if (ticket === liveSession.ticket && liveSession.active) {
@@ -1052,17 +1031,10 @@ async function pollDevice(ticket) {
   }
 }
 
-$('live-connect').addEventListener('click', () => $('live-login').showModal());
-$('live-cancel').addEventListener('click', () => $('live-login').close());
-$('live-login').addEventListener('close', () => { $('live-password').value = ''; });
 $('live-disconnect').addEventListener('click', disconnectMonitor);
-$('live-login').querySelector('form').addEventListener('submit', event => {
-  event.preventDefault();
-  const password = $('live-password').value;
-  $('live-login').close();
+$('live-connect').addEventListener('click', () => {
   stopMonitoring();
   liveSession.active = true;
-  liveSession.password = password;
   $('live-connect').disabled = true;
   $('live-disconnect').hidden = false;
   liveStatus('connecting', 'Conectando', 'Esperando una respuesta del ESP32.');
